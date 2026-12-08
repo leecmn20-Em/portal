@@ -1,0 +1,35 @@
+{
+  "name": "@leecmn20-em/portal",
+  "version": "0.1.0",
+  "description": "Unified Public CLI",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "prepack": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leecmn20-Em/portal.git"
+  },
+  "keywords": [],
+  "type": "module",
+  "bin": {
+    "emp": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "bugs": {
+    "url": "https://github.com/leecmn20-Em/portal/issues"
+  },
+  "homepage": "https://github.com/leecmn20-Em/portal#readme",
+  "dependencies": {
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
