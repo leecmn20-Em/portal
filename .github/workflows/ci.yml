@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Verify the packaged CLI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $packed = npm pack --json --pack-destination $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $package = $packed -join "`n" | ConvertFrom-Json
+          $tarball = Join-Path $env:RUNNER_TEMP $package.filename
+          $prefix = Join-Path $env:RUNNER_TEMP 'portal-package'
+
+          npm install --global --prefix $prefix --no-audit --no-fund $tarball
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Set-Location $env:RUNNER_TEMP
+          $emp = Join-Path $prefix 'emp.cmd'
+          & $emp --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $emp utility install --help
+          exit $LASTEXITCODE
