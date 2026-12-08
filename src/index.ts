@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { Command } from "commander";
+import { agentCommand } from "./commands/agent.js";
 import { utilityCommand } from "./commands/utility.js";
 
 const { version } = JSON.parse(
@@ -12,6 +13,7 @@ const program = new Command();
 program.name("emp").description("Unified Public CLI").version(version);
 
 program.addCommand(utilityCommand);
+program.addCommand(agentCommand);
 
 program.parseAsync().catch((error) => {
   console.error(error.message ?? error);
