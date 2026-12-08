@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 
+import { readFileSync } from "node:fs";
 import { Command } from "commander";
 import { utilityCommand } from "./commands/utility.js";
 
+const { version } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { version: string };
 const program = new Command();
 
-program.name("emp").description("Unified Public CLI").version("0.1.0");
+program.name("emp").description("Unified Public CLI").version(version);
 
 program.addCommand(utilityCommand);
 
