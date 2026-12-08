@@ -4,6 +4,12 @@ export interface Utility {
   version: string;
   description: string;
   url: string;
+  sha256?: string;
+  installDirectory?: string;
+  platform?: string;
+  arch?: string;
+  entryPoint?: string;
+  runtime?: string;
 }
 
 export type Registry = Record<string, Utility>;
