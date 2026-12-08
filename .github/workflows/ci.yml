@@ -35,18 +35,23 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $packed = npm pack --json --pack-destination $env:RUNNER_TEMP
+          $packed = npm pack --silent --pack-destination $env:RUNNER_TEMP
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $package = $packed -join "`n" | ConvertFrom-Json
-          $tarball = Join-Path $env:RUNNER_TEMP $package.filename
+          $tarball = Join-Path $env:RUNNER_TEMP ($packed | Select-Object -Last 1)
           $prefix = Join-Path $env:RUNNER_TEMP 'portal-package'
 
           npm install --global --prefix $prefix --no-audit --no-fund $tarball
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           Set-Location $env:RUNNER_TEMP
-          $emp = Join-Path $prefix 'emp.cmd'
-          & $emp --help
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $emp utility install --help
-          exit $LASTEXITCODE
+          foreach ($command in 'em-portal', 'em-p') {
+            $cli = Join-Path $prefix "$command.cmd"
+            $help = (& $cli --help) -join "`n"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $help
+            if ($help -notmatch '(?m)^Usage: em-p ') {
+              throw "Expected $command to display em-p in its help"
+            }
+            & $cli utility install --help
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

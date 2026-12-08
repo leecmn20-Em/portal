@@ -19,7 +19,8 @@
   "keywords": [],
   "type": "module",
   "bin": {
-    "emp": "./dist/index.js"
+    "em-portal": "./dist/index.js",
+    "em-p": "./dist/index.js"
   },
   "files": [
     "dist"
