@@ -10,7 +10,7 @@ const { version } = JSON.parse(
 ) as { version: string };
 const program = new Command();
 
-program.name("em-p").description("Unified Public CLI").version(version);
+program.name("em-p").description("Unified Public CLI").enablePositionalOptions().version(version);
 
 program.addCommand(utilityCommand);
 program.addCommand(agentCommand);

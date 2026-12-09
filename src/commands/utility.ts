@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import { getRegistry } from "../services/registry.js";
-import { installUtility } from "../services/utility-install.js";
+import { getInstalledUtilities, installUtility } from "../services/utility-install.js";
 
 async function getUtility(name: string) {
   const registry = await getRegistry();
@@ -41,9 +41,36 @@ async function confirmUpdate(changes: string[] | undefined) {
   }
 }
 
-export const utilityCommand = new Command("utility").description(
-  "Manage utilities",
-);
+export const utilityCommand = new Command("utility")
+  .description("Manage utilities")
+  .enablePositionalOptions()
+  .option("-v, --version [name]", "Show installed utility versions")
+  .hook("preSubcommand", (command) => {
+    if (command.getOptionValue("version") !== undefined) {
+      command.error("error: --version cannot be combined with a subcommand");
+    }
+  })
+  .action(async ({ version: versionOption }: { version?: string | true }) => {
+    if (versionOption === undefined) {
+      utilityCommand.help({ error: true });
+    }
+
+    const installed = await getInstalledUtilities();
+    const requestedName = typeof versionOption === "string" ? versionOption : undefined;
+    const matches = requestedName === undefined
+      ? installed
+      : installed.filter((utility) => utility.name === requestedName);
+    if (!matches.length) {
+      if (requestedName !== undefined) {
+        throw new Error(`Utility not installed: ${requestedName}`);
+      }
+      console.log("No utilities installed.");
+      return;
+    }
+    for (const { name, version, scope } of matches) {
+      console.log(`${name} ${version} (${scope})`);
+    }
+  });
 
 utilityCommand
   .command("list")
@@ -69,8 +96,15 @@ utilityCommand
     const utility = await getUtility(name);
     const result = await installUtility(name, utility, options.global ?? false, confirmUpdate);
 
-    const status = result.alreadyInstalled ? "Already installed" : "Installed";
-    console.log(`${status} ${name} ${utility.version}`);
+    if (result.alreadyInstalled) {
+      console.log(`Already installed: ${name} ${utility.version}`);
+    } else if (result.previousVersion === undefined) {
+      console.log(`Installed ${name} ${utility.version}`);
+    } else if (result.previousVersion === utility.version) {
+      console.log(`Reinstalled ${name} ${utility.version}`);
+    } else {
+      console.log(`Updated ${name} from ${result.previousVersion} to ${utility.version}`);
+    }
     console.log(`Location: ${result.directory}`);
     if (result.backupPath) {
       console.log(`Backup: ${result.backupPath}`);

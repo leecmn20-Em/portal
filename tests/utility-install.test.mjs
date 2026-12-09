@@ -57,6 +57,15 @@ function install(cwd, { archive = firstZip, metadata = {}, args = [], env = {}, 
   );
 }
 
+function readVersions(cwd, args, env) {
+  const preload = "globalThis.fetch = () => { throw new Error('Version lookup must work offline'); };";
+  return spawnSync(
+    process.execPath,
+    ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, cli, ...args],
+    { cwd, env: { ...process.env, ...env }, encoding: "utf8", timeout: 5000 },
+  );
+}
+
 test("local install extracts a Windows ZIP into the registry directory under cwd", async (t) => {
   const { cwd } = await createProject(t);
   const metadata = { entryPoint: "bin/hello.txt", runtime: "Example runtime" };
@@ -83,10 +92,65 @@ test("global install uses the user data root and defaults to a dot-prefixed name
   assert.deepEqual(await readdir(cwd), []);
 });
 
+test("utility --version lists active local and global receipts and -v can filter by name", async (t) => {
+  const { root, cwd } = await createProject(t);
+  const data = join(root, "user-data");
+  const env = { LOCALAPPDATA: data, XDG_DATA_HOME: data };
+
+  assert.equal(install(cwd).status, 0);
+  assert.equal(install(cwd, { args: ["-g"], env, metadata: { version: "0.2.0" } }).status, 0);
+
+  const receipt = await readFile(join(cwd, ".hello-assets", ".emp-install.json"), "utf8");
+  const backup = join(cwd, ".emp-install-backup-example");
+  await mkdir(backup);
+  await writeFile(join(backup, ".emp-install.json"), receipt);
+  const other = join(cwd, ".another-folder");
+  await mkdir(other);
+  await writeFile(join(other, ".emp-install.json"), JSON.stringify({
+    ...JSON.parse(receipt), name: "another-tool", version: "1.2.3",
+  }));
+
+  const all = readVersions(cwd, ["utility", "--version"], env);
+  assert.equal(all.status, 0, all.stderr);
+  assert.deepEqual(all.stdout.trim().split(/\r?\n/).sort(), [
+    "another-tool 1.2.3 (local)",
+    "hello-tool 0.1.0 (local)",
+    "hello-tool 0.2.0 (global)",
+  ]);
+
+  const named = readVersions(cwd, ["utility", "-v", "hello-tool"], env);
+  assert.equal(named.status, 0, named.stderr);
+  assert.deepEqual(named.stdout.trim().split(/\r?\n/), [
+    "hello-tool 0.1.0 (local)",
+    "hello-tool 0.2.0 (global)",
+  ]);
+});
+
+test("utility --version distinguishes an empty installation list from a missing name", async (t) => {
+  const { root, cwd } = await createProject(t);
+  const data = join(root, "user-data");
+  const env = { LOCALAPPDATA: data, XDG_DATA_HOME: data };
+
+  const all = readVersions(cwd, ["utility", "--version"], env);
+  assert.equal(all.status, 0, all.stderr);
+  assert.match(all.stdout, /No utilities installed/);
+
+  const named = readVersions(cwd, ["utility", "--version", "missing-tool"], env);
+  assert.equal(named.status, 1);
+  assert.match(named.stderr, /Utility not installed: missing-tool/);
+
+  const portal = readVersions(cwd, ["--version"], env);
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(portal.status, 0, portal.stderr);
+  assert.equal(portal.stdout.trim(), version);
+});
+
 test("an update keeps the current version until the archive passes verification", async (t) => {
   const { cwd } = await createProject(t);
   const entry = join(cwd, ".hello-assets", "bin", "hello.txt");
-  assert.equal(install(cwd).status, 0);
+  const initial = install(cwd);
+  assert.equal(initial.status, 0, initial.stderr);
+  assert.match(initial.stdout, /^Installed hello-tool 0\.1\.0\b/m);
   const rejected = install(cwd, {
     archive: secondZip,
     metadata: { version: "0.2.0", sha256: "0".repeat(64) },
@@ -97,7 +161,13 @@ test("an update keeps the current version until the archive passes verification"
 
   const updated = install(cwd, { archive: secondZip, metadata: { version: "0.2.0" } });
   assert.equal(updated.status, 0, updated.stderr);
+  assert.match(updated.stdout, /^Updated hello-tool from 0\.1\.0 to 0\.2\.0\b/m);
   assert.equal(await readFile(entry, "utf8"), "version two");
+
+  const reinstalled = install(cwd, { archive: firstZip, metadata: { version: "0.2.0" } });
+  assert.equal(reinstalled.status, 0, reinstalled.stderr);
+  assert.match(reinstalled.stdout, /^Reinstalled hello-tool 0\.2\.0\b/m);
+  assert.equal(await readFile(entry, "utf8"), "version one");
 });
 
 test("a non-interactive update reports local changes and preserves the installation", async (t) => {

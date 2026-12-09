@@ -17,6 +17,8 @@ The `em-portal` command also runs Portal.
 
 Run `em-p utility list` to see available utilities. Use a name from the list with `em-p utility info <name>` to see its details. Both commands require an internet connection.
 
+Run `em-p utility --version` or `em-p utility -v` to see installed versions in the current directory and the user-global utility directory. Append a utility name to see only that utility, for example `em-p utility --version bom-editor`. This uses local installation records.
+
 ## Browse agent plugins
 
 Run `em-p agent list` to see available plugins. Use `em-p agent info <name>` to see a plugin's version, description, available usage details, and installation commands for Codex and Claude Code. Both commands fetch current metadata from Agent Factory and require an internet connection.

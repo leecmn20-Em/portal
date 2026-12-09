@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 import type { Utility } from "./registry.js";
@@ -71,30 +71,69 @@ async function statIfExists(path: string) {
   }
 }
 
+async function readInstallReceipt(directory: string): Promise<InstallReceipt | undefined> {
+  const receiptPath = join(directory, receiptName);
+  if (!(await statIfExists(receiptPath))?.isFile()) {
+    return;
+  }
+
+  try {
+    const receipt = JSON.parse(await readFile(receiptPath, "utf8")) as InstallReceipt | null;
+    if (
+      typeof receipt?.name === "string" && typeof receipt.version === "string" &&
+      typeof receipt.sha256 === "string" && sha256Pattern.test(receipt.sha256)
+    ) {
+      return receipt;
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+  }
+}
+
 async function readReceipt(directory: string, name: string): Promise<InstallReceipt | undefined> {
   const target = await statIfExists(directory);
   if (!target) {
     return;
   }
 
-  const receiptPath = join(directory, receiptName);
-  if (target.isDirectory() && (await statIfExists(receiptPath))?.isFile()) {
-    try {
-      const receipt = JSON.parse(await readFile(receiptPath, "utf8")) as InstallReceipt | null;
-      if (
-        receipt?.name === name && typeof receipt.version === "string" &&
-        typeof receipt.sha256 === "string" && sha256Pattern.test(receipt.sha256)
-      ) {
-        return receipt;
-      }
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) {
-        throw error;
-      }
-    }
+  const receipt = target.isDirectory() ? await readInstallReceipt(directory) : undefined;
+  if (receipt?.name === name) {
+    return receipt;
   }
 
   throw new Error(`Install path is not managed by Portal for ${name}: ${directory}`);
+}
+
+export async function getInstalledUtilities() {
+  const localRoot = process.cwd();
+  const globalRoot = getGlobalRoot();
+  const roots = [{ directory: globalRoot, scope: "global" }];
+  if (relative(localRoot, globalRoot) !== "") {
+    roots.unshift({ directory: localRoot, scope: "local" });
+  }
+
+  const installed: { name: string; version: string; scope: string }[] = [];
+  for (const { directory, scope } of roots) {
+    const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.toLowerCase().startsWith(stagingPrefix)) {
+        continue;
+      }
+      const receipt = await readInstallReceipt(join(directory, entry.name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EACCES" && error.code !== "EPERM") throw error;
+      });
+      if (receipt) {
+        const { name, version } = receipt;
+        installed.push({ name, version, scope });
+      }
+    }
+  }
+  return installed;
 }
 
 async function downloadZip(url: URL, archivePath: string, sha256: string) {
@@ -301,7 +340,7 @@ export async function installUtility(
       throw error;
     }
 
-    return { directory, entryPoint, alreadyInstalled: false, backupPath };
+    return { directory, entryPoint, alreadyInstalled: false, backupPath, previousVersion: current?.version };
   } finally {
     if (!keepStaging) {
       await rm(staging, { recursive: true, force: true, maxRetries: 3 });
